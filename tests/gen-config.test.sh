@@ -60,6 +60,20 @@ has_line "$o/a.conf" 'forward .a.example.com/ vpn:8888' normalize
 has_line "$o/a.conf" 'forward .b.example.com/ vpn:8888' normalize
 has_line "$o/a.conf" 'forward .c.example.com/ vpn:8888' normalize
 
+# IPv4 addresses match only themselves; an optional :port narrows a rule to it.
+new_case ip-and-port
+profile a 3128
+printf '100.30.232.92:8080\n10.1.2.3\napi.example.com:8443\n' > "$c/profiles/a/vpn.txt"
+run || fail "ip-and-port: exit $? ($(cat "$scratch/stderr"))"
+has_line "$o/a.conf" 'forward 100.30.232.92:8080/ vpn:8888' ip-and-port
+has_line "$o/a.conf" 'forward 10.1.2.3/ vpn:8888' ip-and-port
+has_line "$o/a.conf" 'forward .api.example.com:8443/ vpn:8888' ip-and-port
+
+new_case bad-port
+profile a 3128
+printf 'api.example.com:http\n' > "$c/profiles/a/vpn.txt"
+expect_error bad-port "profile a: invalid domain 'api.example.com:http'"
+
 # The same domain may go to different upstreams in different profiles.
 new_case per-profile
 profile a 3128

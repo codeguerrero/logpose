@@ -9,7 +9,8 @@
 # <profiles-dir>/<name>/ with:
 #   port          the router port this profile listens on (3128-3135)
 #   <name>.txt    domains sent through upstream <name>, one per line;
-#                 "example.com" also covers its subdomains
+#                 "example.com" also covers its subdomains, an IPv4 address
+#                 matches only itself, and an optional ":port" narrows the rule
 # Unlisted domains go direct. Writes <out-dir>/<profile>.conf and
 # <out-dir>/ports (space-separated). Exits 1 on any invalid input, before
 # writing a partial config set.
@@ -118,17 +119,34 @@ for dir in "$profiles_dir"/*/; do
       domain=$(printf '%s' "$raw" | tr 'A-Z' 'a-z')
       domain=${domain#\*.}
       domain=${domain#.}
+      host=${domain%%:*}
+      port_suffix=''
       case "$domain" in
+        *:*)
+          entry_port=${domain#*:}
+          case "$entry_port" in
+            '' | *[!0-9]*) die "profile $name: invalid domain '$raw'" ;;
+          esac
+          port_suffix=":$entry_port"
+          ;;
+      esac
+      case "$host" in
         '' | *[!a-z0-9.-]* | .* | *. | *..*) die "profile $name: invalid domain '$raw'" ;;
       esac
       if grep -qxF "$domain" "$work/$name.domains"; then
         die "profile $name: $domain is listed for more than one upstream"
       fi
       printf '%s\n' "$domain" >> "$work/$name.domains"
+      # A domain also covers its subdomains (leading dot); an IPv4 address
+      # matches only itself.
+      case "$host" in
+        *[!0-9.]*) pattern=".$host$port_suffix/" ;;
+        *) pattern="$host$port_suffix/" ;;
+      esac
       if [ "$type" = socks5 ]; then
-        printf 'forward-socks5t .%s/ %s .\n' "$domain" "$address"
+        printf 'forward-socks5t %s %s .\n' "$pattern" "$address"
       else
-        printf 'forward .%s/ %s\n' "$domain" "$address"
+        printf 'forward %s %s\n' "$pattern" "$address"
       fi >> "$conf"
     done
   done

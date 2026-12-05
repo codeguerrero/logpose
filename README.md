@@ -76,7 +76,7 @@ config/profiles/browser-a/my-proxy.txt  domains sent through "my-proxy"
 ```
 
 - `port`: a free port in 3128-3135 (the published range).
-- `<upstream>.txt`: one domain per line; `example.com` also covers its subdomains. `#` starts a comment. The file name must match an upstream.
+- `<upstream>.txt`: one entry per line; `example.com` also covers its subdomains (`*.example.com` means the same), an IPv4 address such as `10.0.0.5` matches only itself, and an optional `:port` (`10.0.0.5:8080`, `api.example.com:8443`) limits the rule to that port. `#` starts a comment. The file name must match an upstream.
 - A domain may appear only once per profile.
 
 ### Adding proxy containers

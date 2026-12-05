@@ -17,7 +17,7 @@ cfg=$scratch/config
 mkdir -p "$cfg/profiles/a" "$cfg/profiles/b"
 printf 'up-http http missing-http:8888\nup-socks socks5 missing-socks:1080\n' > "$cfg/upstreams.conf"
 echo 3128 > "$cfg/profiles/a/port"
-echo 'example.com' > "$cfg/profiles/a/up-http.txt"
+printf 'example.com\n1.1.1.1:443\n' > "$cfg/profiles/a/up-http.txt"
 echo 3129 > "$cfg/profiles/b/port"
 echo 'example.org' > "$cfg/profiles/b/up-socks.txt"
 
@@ -42,6 +42,15 @@ c=$(code 3128 https://example.org/); [ "$c" = 200 ] || fail "profile a: unlisted
 c=$(code 3128 https://www.example.com/); [ "$c" != 200 ] || fail 'profile a: example.com is listed for up-http and must not go direct'
 c=$(code 3129 https://example.com/); [ "$c" = 200 ] || fail "profile b: unlisted example.com should go direct (got $c)"
 c=$(code 3129 https://example.org/); [ "$c" != 200 ] || fail 'profile b: example.org is listed for up-socks and must not go direct'
+
+# connect <port> <url>: status of the proxy's CONNECT reply (200 = tunnel opened).
+connect() {
+  docker exec "$name" curl -s -o /dev/null -w '%{http_connect}' --max-time 20 \
+    -x "http://127.0.0.1:$1" "$2"
+}
+c=$(connect 3128 https://1.1.1.1/); [ "$c" != 200 ] || fail 'profile a: 1.1.1.1:443 is listed for up-http and must not go direct'
+c=$(connect 3128 https://1.0.0.1/); [ "$c" = 200 ] || fail "profile a: unlisted 1.0.0.1 should go direct (got $c)"
+c=$(connect 3129 https://1.1.1.1/); [ "$c" = 200 ] || fail "profile b: 1.1.1.1 is unlisted there and should go direct (got $c)"
 
 # Invalid profiles stop the container instead of serving a partial config.
 echo 'bad domain' > "$cfg/profiles/a/up-http.txt"

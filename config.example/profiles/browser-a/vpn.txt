@@ -1,0 +1,3 @@
+# Domains this profile sends through the "vpn" upstream, one per line.
+# "example.com" also covers its subdomains.
+example.com

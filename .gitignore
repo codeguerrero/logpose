@@ -1,0 +1,9 @@
+.env
+vpn.env
+config/
+compose.local.yml
+*.conf
+!config.example/upstreams.conf
+.DS_Store
+compose.*.override.yml
+odd/

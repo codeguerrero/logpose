@@ -1,0 +1,19 @@
+# Optional: extra proxy containers the router can use as upstreams.
+#   cp compose.local.example.yml compose.local.yml   (gitignored)
+# and enable it in .env:
+#   COMPOSE_FILE=compose.yml:compose.local.yml
+# Then declare each one in config/upstreams.conf, e.g. "my-proxy socks5 my-proxy:1080".
+
+# A) A service defined right here:
+services:
+  my-proxy:
+    image: example/my-proxy
+    restart: unless-stopped
+    # No "ports:": only the router talks to it, over the project network.
+
+# B) Or a compose file that lives in another repository, pulled in as is.
+#    The second file is an override, e.g. to stop publishing its ports:
+# include:
+#   - path:
+#       - /path/to/other-repo/compose.yml
+#       - ./compose.other.override.yml

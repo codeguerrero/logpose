@@ -1,0 +1,36 @@
+# logpose: one local router that sends chosen domains, per profile, through
+# configurable upstreams (a VPN container here, any proxy you add locally).
+#   cp .env.example .env && cp vpn.env.example vpn.env && cp -R config.example config
+#   docker compose up -d --build
+# Extra proxy containers go in compose.local.yml (see compose.local.example.yml).
+name: logpose
+
+services:
+  vpn:
+    image: ${GLUETUN_IMAGE:-qmcgaw/gluetun:latest}
+    container_name: logpose-vpn
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    # Provider, protocol, credentials and server choice: see vpn.env.example.
+    env_file: vpn.env
+    environment:
+      # Fixed: the router reaches the VPN only through this HTTP proxy.
+      HTTPPROXY: "on"
+      HTTPPROXY_LISTENING_ADDRESS: ":8888"
+      HTTPPROXY_LOG: "off"
+      DOT: "on"
+      TZ: ${TZ:-America/Santiago}
+
+  router:
+    build: router
+    image: logpose/router
+    container_name: logpose-router
+    restart: unless-stopped
+    volumes:
+      - ./config:/etc/logpose:ro
+    ports:
+      # Loopback only. Each profile picks one port of this range.
+      - 127.0.0.1:3128-3135:3128-3135

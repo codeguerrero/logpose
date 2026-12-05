@@ -1,0 +1,86 @@
+// Tests for extension/core.js. Run: node --test tests/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import vm from 'node:vm';
+
+const require = createRequire(import.meta.url);
+const core = require('../extension/core.js');
+const fixtures = JSON.parse(readFileSync(new URL('./fixtures/match-cases.json', import.meta.url)));
+
+test('matcher follows the shared cases (same as the router)', () => {
+  for (const c of fixtures.cases) {
+    assert.equal(core.matchUpstream(fixtures.rules, c.host, c.port), c.expect, JSON.stringify(c));
+  }
+});
+
+test('portFromUrl uses the explicit port or the scheme default', () => {
+  assert.equal(core.portFromUrl('https://example.com/a'), 443);
+  assert.equal(core.portFromUrl('http://example.com/a'), 80);
+  assert.equal(core.portFromUrl('wss://ws.example.com/'), 443);
+  assert.equal(core.portFromUrl('http://100.30.232.92:8080/x'), 8080);
+  assert.equal(core.portFromUrl('https://user@example.net:8443/'), 8443);
+});
+
+test('PAC sends listed hosts to the router without direct fallback, the rest direct', () => {
+  const pac = core.buildPac(fixtures.rules, 3129);
+  const sandbox = {};
+  vm.runInNewContext(pac, sandbox);
+  const find = (url, host) => sandbox.FindProxyForURL(url, host);
+  assert.equal(find('https://www.example.com/', 'www.example.com'), 'PROXY 127.0.0.1:3129');
+  assert.equal(find('http://100.30.232.92:8080/', '100.30.232.92'), 'PROXY 127.0.0.1:3129');
+  assert.equal(find('https://100.30.232.92/', '100.30.232.92'), 'DIRECT');
+  assert.equal(find('https://unlisted.org/', 'unlisted.org'), 'DIRECT');
+  assert.equal(find('https://example.net:8443/', 'example.net'), 'PROXY 127.0.0.1:3129');
+});
+
+test('Firefox proxy info mirrors the PAC decision', () => {
+  assert.deepEqual(core.proxyInfoFor(fixtures.rules, 3128, 'https://api.example.com/'),
+    { type: 'http', host: '127.0.0.1', port: 3128 });
+  assert.deepEqual(core.proxyInfoFor(fixtures.rules, 3128, 'https://unlisted.org/'), { type: 'direct' });
+  assert.deepEqual(core.proxyInfoFor(fixtures.rules, 3128, 'about:blank'), { type: 'direct' });
+});
+
+test('labels are short upper-case upstream names', () => {
+  assert.equal(core.label('vpn'), 'VPN');
+  assert.equal(core.label('nb-proxy'), 'NB');
+  assert.equal(core.label('office_gateway'), 'OFFI');
+});
+
+const okExit = { ok: true, ip: '2.2.2.2', country: 'US', leak: false };
+const route = (over) => ({ rule_upstream: 'vpn', last: { upstream: 'vpn', observed: true, ok: true }, exit: okExit, ...over });
+
+test('badge: green only when the three legs are observed and healthy', () => {
+  const b = core.badgeFor({ route: route(), leg1: { viaRouter: true } });
+  assert.deepEqual([b.text, b.level], ['VPN', 'ok']);
+  assert.match(b.title, /browser → router: observed/);
+  assert.match(b.title, /router → vpn: observed, connected/);
+  assert.match(b.title, /exit: 2\.2\.2\.2 \(US\)/);
+});
+
+test('badge: amber while a leg is not observed yet', () => {
+  assert.equal(core.badgeFor({ route: route({ last: null }), leg1: { viaRouter: true } }).level, 'pending');
+  assert.equal(core.badgeFor({ route: route({ last: { upstream: 'vpn', observed: false, ok: true } }), leg1: { viaRouter: true } }).level, 'pending');
+  assert.equal(core.badgeFor({ route: route(), leg1: null }).level, 'pending');
+});
+
+test('badge: red on failure, leak, exit down, unexpected direct leg, or router down', () => {
+  const red = (state) => assert.equal(core.badgeFor(state).level, 'error', JSON.stringify(state));
+  red({ route: route({ last: { upstream: 'vpn', observed: true, ok: false } }), leg1: { viaRouter: true } });
+  red({ route: route({ exit: { ...okExit, leak: true } }), leg1: { viaRouter: true } });
+  red({ route: route({ exit: { ok: false, ip: null } }), leg1: { viaRouter: true } });
+  red({ route: route(), leg1: { viaRouter: false } });
+  red({ route: null, routerError: 'unreachable', listed: true, upstream: 'vpn' });
+});
+
+test('badge: empty when the host goes direct, and when the extension is off', () => {
+  const direct = core.badgeFor({ route: { rule_upstream: null, last: null, exit: okExit }, leg1: null });
+  assert.deepEqual([direct.text, direct.level], ['', 'direct']);
+  assert.deepEqual([core.badgeFor({ off: true }).text, core.badgeFor({ off: true }).level], ['', 'off']);
+});
+
+test('badge: a direct connection for a listed host is an error', () => {
+  const b = core.badgeFor({ route: route({ last: { upstream: null, observed: true, ok: true } }), leg1: { viaRouter: true } });
+  assert.equal(b.level, 'error');
+});

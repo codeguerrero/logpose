@@ -32,6 +32,7 @@ terminal  ─► HTTPS_PROXY=...:3128               ─┘            └─► 
 - 🔒 **Loopback only**: only the router is published; upstream containers are reachable only from it.
 - 🌐 **No DNS leaks**: routed domains are resolved by their upstream, not by your Mac.
 - 🔁 **Any VPN provider**: switching provider only changes `vpn.env`.
+- 🧭 **Browser extension** (Chrome + Firefox): sets the profile proxy and shows, per tab, the route the traffic actually took.
 
 ## 📦 Install
 
@@ -89,9 +90,42 @@ Apply config changes with `docker compose restart router`. An invalid profile st
 
 | Client | How |
 | --- | --- |
-| 🦊 Firefox | Each profile has its own proxy settings: Settings → Network Settings → Manual proxy, HTTP proxy `127.0.0.1` port `3129`, "Also use this proxy for HTTPS". |
-| 🌐 Chrome / Brave / Edge | Profiles in one instance share the system proxy, so start a separate instance: `open -na "Google Chrome" --args --user-data-dir="$HOME/.chrome-nb" --proxy-server=http://127.0.0.1:3128` |
+| 🧭 Browsers (recommended) | Install the [logpose extension](#-browser-extension) and pick the profile in its popup. |
+| 🦊 Firefox, manually | Settings → Network Settings → Manual proxy, HTTP proxy `127.0.0.1` port `3129`, "Also use this proxy for HTTPS". Every request then goes through the router. |
+| 🌐 Chrome / Brave / Edge, manually | Profiles in one instance share the system proxy, so start a separate instance: `open -na "Google Chrome" --args --user-data-dir="$HOME/.chrome-a" --proxy-server=http://127.0.0.1:3128` |
 | 💻 Terminal | `HTTPS_PROXY=http://127.0.0.1:3128` (and `HTTP_PROXY`). |
+
+## 🧭 Browser extension
+
+`extension/` is one Manifest V3 extension for Chrome (121+) and Firefox (128+). Pick a profile in its popup and it:
+
+- configures the browser proxy: hosts listed in that profile go to its router port, **with no direct fallback**; everything else goes direct, without touching the router;
+- shows a badge per tab with the upstream (`VPN`, `NB`, ...) or nothing when the page goes direct.
+
+The badge is built from three **observed** legs, not from the rules alone:
+
+| Leg | Observed by |
+| --- | --- |
+| 1. browser → router | the extension: Firefox reports the proxy each request used; Chrome reports the address it connected to (`127.0.0.1` = router) |
+| 2. router → upstream | the router: each privoxy connection, with the upstream used and whether it worked |
+| 3. upstream → internet | the router: the exit IP and country of every upstream, probed every minute and compared with the direct IP |
+
+| Badge | Meaning |
+| --- | --- |
+| 🟢 green | all three legs observed and healthy |
+| 🟡 amber | a leg not observed yet (page still loading, or the upstream was inferred from the rules) |
+| 🔴 red | a leg failed: page went direct, connection failed, wrong upstream, exit down, exit IP equals the direct IP (leak), or the router is unreachable |
+
+The popup lists the legs of the current tab and the exit IP of every route. What happens *inside* an upstream (VPN, SSH tunnel) is outside what the router can see; its own kill switch covers that.
+
+**Install**
+
+- Chrome / Brave / Edge: `chrome://extensions` → Developer mode → Load unpacked → select `extension/`.
+- Firefox: `about:debugging#/runtime/this-firefox` → Load Temporary Add-on → select `extension/manifest.json` (removed when Firefox restarts), or sign it as an unlisted add-on on [addons.mozilla.org](https://addons.mozilla.org/developers/) to install it permanently. Firefox asks for access to all sites: allow it from the popup.
+
+### Status API
+
+The extension reads `http://127.0.0.1:3127` (loopback only, read-only): `/api/routes`, `/api/exits`, `/api/connections?profile=`, `/api/route?profile=&host=&port=`. Requests from web pages (an `Origin` that is not an extension) and requests with an unexpected `Host` header (DNS rebinding) are refused, and no CORS header is sent, so websites cannot read your routes. Exit IPs are looked up at `https://ipinfo.io/json` (set `IP_ENDPOINT` on the router to change it).
 
 ### Switching VPN provider
 
@@ -100,9 +134,11 @@ Edit `vpn.env` only (see the examples there and the [gluetun wiki](https://githu
 ## 🧪 Run tests
 
 ```sh
-sh tests/run.sh                        # generator tests + Docker smoke test
-LOGPOSE_SKIP_DOCKER=1 sh tests/run.sh  # generator tests only
+sh tests/run.sh                        # generator, status API, extension + Docker smoke test
+LOGPOSE_SKIP_DOCKER=1 sh tests/run.sh  # without Docker
 ```
+
+Requires `python3` and `node` (18+).
 
 ## 👤 Author
 

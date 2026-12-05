@@ -1,0 +1,133 @@
+/*
+ * Pure logic shared by the background script, the popup and the tests:
+ * rule matching (same semantics as the router), proxy decisions (Chrome PAC,
+ * Firefox proxy info) and the badge for a tab. No browser APIs here.
+ */
+
+/* Upstream name for host:port, or null (direct). The last matching rule wins,
+ * as in privoxy. ES5 only: its source is embedded in the Chrome PAC script. */
+function matchUpstream(rules, host, port) {
+  host = String(host).toLowerCase();
+  if (host.charAt(host.length - 1) === '.') host = host.slice(0, -1);
+  var found = null;
+  for (var i = 0; i < rules.length; i++) {
+    var r = rules[i];
+    if (r.port !== null && r.port !== port) continue;
+    var suffix = '.' + r.host;
+    var isSub = r.subdomains && host.length > suffix.length &&
+      host.indexOf(suffix, host.length - suffix.length) !== -1;
+    if (host === r.host || isSub) found = r.upstream;
+  }
+  return found;
+}
+
+/* Port of a URL: the explicit one or the scheme default. ES5 (used by PAC). */
+function portFromUrl(url) {
+  var m = /^([a-z][a-z0-9+.-]*):\/\/(?:[^\/@]*@)?(\[[^\]]*\]|[^\/:?#]*)(?::(\d+))?/i.exec(url);
+  if (!m) return null;
+  if (m[3]) return parseInt(m[3], 10);
+  var scheme = m[1].toLowerCase();
+  return scheme === 'https' || scheme === 'wss' ? 443 : 80;
+}
+
+/* Chrome: PAC script that sends listed hosts to the profile's router port with
+ * no DIRECT fallback (fail closed) and everything else direct. */
+function buildPac(rules, routerPort) {
+  return [
+    'var RULES = ' + JSON.stringify(rules) + ';',
+    matchUpstream.toString(),
+    portFromUrl.toString(),
+    'function FindProxyForURL(url, host) {',
+    '  if (matchUpstream(RULES, host, portFromUrl(url))) return "PROXY 127.0.0.1:' + Number(routerPort) + '";',
+    '  return "DIRECT";',
+    '}',
+  ].join('\n');
+}
+
+/* Firefox: proxy.onRequest result for a URL, same decision as the PAC. */
+function proxyInfoFor(rules, routerPort, url) {
+  var host;
+  try {
+    host = new URL(url).hostname;
+  } catch (e) {
+    return { type: 'direct' };
+  }
+  if (!host || !matchUpstream(rules, host, portFromUrl(url))) return { type: 'direct' };
+  return { type: 'http', host: '127.0.0.1', port: routerPort };
+}
+
+/* Short badge text for an upstream name: its first word, upper case, 4 chars. */
+function label(name) {
+  return String(name).split(/[^a-zA-Z0-9]/)[0].slice(0, 4).toUpperCase();
+}
+
+/*
+ * Badge for a tab. state:
+ *   off          extension disabled
+ *   route        /api/route answer from the router, or null if unreachable
+ *   routerError  why the router could not be read
+ *   listed, upstream  local rule decision, used when the router is unreachable
+ *   leg1         { viaRouter: bool } from webRequest, or null if not seen yet
+ * Levels: off, direct, ok (all three legs observed and healthy), pending (a leg
+ * not observed yet), error (a leg failed or leaks).
+ */
+function badgeFor(state) {
+  if (state.off) return { text: '', level: 'off', title: 'logpose: off' };
+  if (!state.route) {
+    if (state.listed) {
+      return { text: label(state.upstream), level: 'error',
+        title: 'logpose · ' + state.upstream + '\nrouter status unreachable: ' + (state.routerError || 'unknown') };
+    }
+    return { text: '', level: 'direct', title: 'logpose: direct' };
+  }
+  var r = state.route;
+  var expected = r.rule_upstream;
+  if (!expected) return { text: '', level: 'direct', title: 'logpose: direct' + exitLine(r.exit, []) };
+
+  var errors = [];
+  var pending = [];
+  var lines = ['logpose · ' + expected];
+
+  if (!state.leg1) note(pending, lines, 'browser → router: not observed yet');
+  else if (!state.leg1.viaRouter) note(errors, lines, 'browser → router: went DIRECT');
+  else lines.push('browser → router: observed');
+
+  var last = r.last;
+  if (!last) {
+    note(pending, lines, 'router → ' + expected + ': no connection yet');
+  } else if (last.observed && last.upstream !== expected) {
+    note(errors, lines, 'router → ' + (last.upstream || 'DIRECT') + ': not the expected ' + expected);
+  } else if (!last.ok) {
+    note(errors, lines, 'router → ' + expected + ': connection failed' + (last.observed ? '' : ' (upstream inferred)'));
+  } else if (!last.observed) {
+    note(pending, lines, 'router → ' + expected + ': connected (upstream inferred)');
+  } else {
+    lines.push('router → ' + expected + ': observed, connected');
+  }
+
+  var exitText = exitLine(r.exit, errors);
+  lines.push(exitText.slice(1));
+
+  var level = errors.length ? 'error' : pending.length ? 'pending' : 'ok';
+  return { text: label(expected), level: level, title: lines.join('\n') };
+}
+
+function note(list, lines, text) {
+  list.push(text);
+  lines.push(text);
+}
+
+function exitLine(exit, errors) {
+  var text;
+  if (!exit || !exit.ok) text = 'exit: down';
+  else if (exit.leak) text = 'exit: ' + exit.ip + ' is the direct IP (leak)';
+  else return '\nexit: ' + exit.ip + (exit.country ? ' (' + exit.country + ')' : '');
+  errors.push(text);
+  return '\n' + text;
+}
+
+var BADGE_COLORS = { ok: '#1a7f37', pending: '#9a6700', error: '#cf222e', direct: '#6e7781', off: '#6e7781' };
+
+if (typeof module !== 'undefined') {
+  module.exports = { matchUpstream, portFromUrl, buildPac, proxyInfoFor, label, badgeFor, BADGE_COLORS };
+}

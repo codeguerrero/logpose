@@ -31,6 +31,9 @@ services:
     restart: unless-stopped
     volumes:
       - ./config:/etc/logpose:ro
+    environment:
+      # Service that returns the exit IP and country of each route.
+      IP_ENDPOINT: ${IP_ENDPOINT:-https://ipinfo.io/json}
     ports:
       # Loopback only. Each profile picks one port of this range.
       - 127.0.0.1:3128-3135:3128-3135

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>logpose</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/32.png" alt="" width="24" height="24">
+    <h1>logpose</h1>
+  </header>
+
+  <section id="permission" hidden>
+    <p>logpose needs access to all sites to route and observe your traffic.</p>
+    <button id="grant" type="button">Allow access</button>
+  </section>
+
+  <label class="row" for="profile">
+    <span>Profile</span>
+    <select id="profile"><option value="">Off (no proxy)</option></select>
+  </label>
+  <p id="router-error" class="error" hidden></p>
+
+  <section>
+    <h2>This tab</h2>
+    <p id="tab-host" class="host">—</p>
+    <ul id="legs"></ul>
+  </section>
+
+  <section>
+    <h2>Exits</h2>
+    <table id="exits"><tbody></tbody></table>
+  </section>
+
+  <footer><button id="refresh" type="button">Refresh</button></footer>
+  <script src="core.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -42,6 +42,30 @@ test('Firefox proxy info mirrors the PAC decision', () => {
   assert.deepEqual(core.proxyInfoFor(fixtures.rules, 3128, 'about:blank'), { type: 'direct' });
 });
 
+test('Firefox handler waits for the stored profile instead of going direct (event page wake-up)', async () => {
+  let loads = 0;
+  const handler = core.makeFirefoxProxyHandler(async () => {
+    loads += 1;
+    await new Promise((r) => setTimeout(r, 10));
+    return { port: 3129, rules: fixtures.rules };
+  });
+  const [first, second] = await Promise.all([
+    handler.onRequest({ url: 'https://www.example.com/' }),
+    handler.onRequest({ url: 'https://www.example.com/' }),
+  ]);
+  assert.deepEqual(first, { type: 'http', host: '127.0.0.1', port: 3129 });
+  assert.deepEqual(second, first);
+  assert.equal(loads, 1);
+  handler.reset();
+  await handler.onRequest({ url: 'https://unlisted.org/' });
+  assert.equal(loads, 2);
+});
+
+test('Firefox handler goes direct only when no profile is selected', async () => {
+  const handler = core.makeFirefoxProxyHandler(async () => null);
+  assert.deepEqual(await handler.onRequest({ url: 'https://www.example.com/' }), { type: 'direct' });
+});
+
 test('labels are short upper-case upstream names', () => {
   assert.equal(core.label('vpn'), 'VPN');
   assert.equal(core.label('nb-proxy'), 'NB');
@@ -78,6 +102,12 @@ test('badge: empty when the host goes direct, and when the extension is off', ()
   const direct = core.badgeFor({ route: { rule_upstream: null, last: null, exit: okExit }, leg1: null });
   assert.deepEqual([direct.text, direct.level], ['', 'direct']);
   assert.deepEqual([core.badgeFor({ off: true }).text, core.badgeFor({ off: true }).level], ['', 'off']);
+});
+
+test('badge: a selected profile missing from the router is an error, not direct', () => {
+  const b = core.badgeFor({ missingProfile: 'nb' });
+  assert.equal(b.level, 'error');
+  assert.match(b.title, /profile 'nb' no longer exists/);
 });
 
 test('badge: a direct connection for a listed host is an error', () => {

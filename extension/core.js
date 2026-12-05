@@ -56,6 +56,24 @@ function proxyInfoFor(rules, routerPort, url) {
   return { type: 'http', host: '127.0.0.1', port: routerPort };
 }
 
+/* Firefox: proxy.onRequest handler. Firefox MV3 background scripts are event
+ * pages that restart on wake-up, so the profile is loaded (once) before the
+ * first decision instead of answering "direct" while storage is read. */
+function makeFirefoxProxyHandler(loadProfile) {
+  var loading = null;
+  return {
+    onRequest: function (details) {
+      if (!loading) loading = Promise.resolve().then(loadProfile);
+      return loading.then(function (prof) {
+        return prof ? proxyInfoFor(prof.rules, prof.port, details.url) : { type: 'direct' };
+      });
+    },
+    reset: function () {
+      loading = null;
+    },
+  };
+}
+
 /* Short badge text for an upstream name: its first word, upper case, 4 chars. */
 function label(name) {
   return String(name).split(/[^a-zA-Z0-9]/)[0].slice(0, 4).toUpperCase();
@@ -73,6 +91,10 @@ function label(name) {
  */
 function badgeFor(state) {
   if (state.off) return { text: '', level: 'off', title: 'logpose: off' };
+  if (state.missingProfile) {
+    return { text: '!', level: 'error',
+      title: "logpose: profile '" + state.missingProfile + "' no longer exists in the router; pick another one" };
+  }
   if (!state.route) {
     if (state.listed) {
       return { text: label(state.upstream), level: 'error',
@@ -129,5 +151,5 @@ function exitLine(exit, errors) {
 var BADGE_COLORS = { ok: '#1a7f37', pending: '#9a6700', error: '#cf222e', direct: '#6e7781', off: '#6e7781' };
 
 if (typeof module !== 'undefined') {
-  module.exports = { matchUpstream, portFromUrl, buildPac, proxyInfoFor, label, badgeFor, BADGE_COLORS };
+  module.exports = { matchUpstream, portFromUrl, buildPac, proxyInfoFor, makeFirefoxProxyHandler, label, badgeFor, BADGE_COLORS };
 }

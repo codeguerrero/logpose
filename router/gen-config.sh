@@ -136,6 +136,12 @@ for dir in "$profiles_dir"/*/; do
           case "$entry_port" in
             '' | *[!0-9]*) die "profile $name: invalid domain '$raw'" ;;
           esac
+          # Normalize leading zeros (JSON forbids them) and keep 1-65535.
+          entry_port=$(printf '%s' "$entry_port" | sed 's/^0*//')
+          if [ -z "$entry_port" ] || [ "${#entry_port}" -gt 5 ] || [ "$entry_port" -gt 65535 ]; then
+            die "profile $name: invalid domain '$raw'"
+          fi
+          domain="$host:$entry_port"
           port_suffix=":$entry_port"
           ;;
       esac

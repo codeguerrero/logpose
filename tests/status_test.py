@@ -100,6 +100,10 @@ class ParserTest(unittest.TestCase):
         [event] = self.parse(LOG_SOCKS_FAILED)
         self.assertEqual((event["upstream"], event["observed"], event["ok"]), ("work", False, False))
 
+    def test_trailing_dot_host_is_normalized(self):
+        [event] = self.parse(LOG_DIRECT_OK.replace("example.org:443", "example.org.:443"))
+        self.assertEqual(event["host"], "example.org")
+
     def test_plain_http_request(self):
         [event] = self.parse(LOG_PLAIN_HTTP)
         self.assertEqual((event["host"], event["port"], event["upstream"], event["ok"]), ("example.org", 80, None, True))
@@ -173,6 +177,16 @@ class ApiTest(unittest.TestCase):
         for origin in ("chrome-extension://abc", "moz-extension://abc"):
             self.assertEqual(self.get("/api/health", {"Origin": origin})[0], 200)
 
+    def test_non_ascii_digits_are_rejected_cleanly(self):
+        code, body, _ = self.get("/api/route?profile=a&host=x.org&port=%C2%B2")
+        self.assertEqual((code, body["error"]), (400, "host and numeric port are required"))
+        code, body, _ = self.get("/api/connections?profile=a&limit=%C2%B2")
+        self.assertEqual(code, 200)
+
+    def test_last_connection_is_per_port(self):
+        code, body, _ = self.get("/api/route?profile=a&host=www.example.com&port=8443")
+        self.assertEqual((code, body["last"]), (200, None))
+
     def test_dns_rebinding_host_is_rejected(self):
         req = urllib.request.Request("http://127.0.0.1:%d/api/routes" % self.port)
         req.add_unredirected_header("Host", "attacker.example:3127")
@@ -193,11 +207,24 @@ class LogRotationTest(unittest.TestCase):
         state = status.State(tmp, max_log_bytes=10)
         state.collect()
         self.assertEqual(os.path.getsize(path), 0)
-        self.assertEqual(state.last[("a", "example.org")]["ok"], True)
+        self.assertEqual(state.last[("a", "example.org", 443)]["ok"], True)
         with open(path, "a") as f:
             f.write(LOG_SOCKS_OK)
         state.collect()
-        self.assertEqual(state.last[("a", "example.net")]["upstream"], "work")
+        self.assertEqual(state.last[("a", "example.net", 443)]["upstream"], "work")
+
+    def test_last_connections_are_bounded(self):
+        tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp, "log"))
+        with open(os.path.join(tmp, "routes.json"), "w") as f:
+            json.dump(ROUTES, f)
+        with open(os.path.join(tmp, "log", "a.log"), "w") as f:
+            for i in range(30):
+                f.write(LOG_DIRECT_OK.replace("example.org", "h%d.example.org" % i))
+        state = status.State(tmp, max_last=10)
+        state.collect()
+        self.assertEqual(len(state.last), 10)
+        self.assertIn(("a", "h29.example.org", 443), state.last)
 
 
 if __name__ == "__main__":

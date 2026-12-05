@@ -23,6 +23,7 @@ import sys
 import threading
 import time
 import urllib.parse
+from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 RUN_DIR = os.environ.get("LOGPOSE_RUN_DIR", "/run/logpose")
@@ -33,6 +34,11 @@ ALLOWED_HOSTS = {"127.0.0.1:%d" % LISTEN_PORT, "localhost:%d" % LISTEN_PORT}
 ALLOWED_HOSTS.update(h for h in os.environ.get("LOGPOSE_STATUS_HOSTS", "").split(",") if h)
 MAX_LOG_BYTES = 5 * 1024 * 1024
 RECENT_LIMIT = 500
+MAX_LAST = 5000
+
+
+def is_number(value):
+    return re.fullmatch(r"[0-9]+", value or "") is not None
 
 
 def match(rules, host, port):
@@ -50,9 +56,9 @@ def match(rules, host, port):
 
 def split_host_port(value, default_port):
     host, sep, port = value.rpartition(":")
-    if sep and port.isdigit():
-        return host.lower(), int(port)
-    return value.lower(), default_port
+    if not (sep and is_number(port)):
+        host, port = value, default_port
+    return host.lower().rstrip("."), int(port)
 
 
 LINE_RE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\.\d+ ([0-9a-f]+) (\w+): (.*)$")
@@ -105,7 +111,7 @@ class LogParser:
             host, port = split_host_port(target, 443)
         else:
             parsed = urllib.parse.urlsplit(target)
-            host, port = (parsed.hostname or "").lower(), parsed.port or 80
+            host, port = (parsed.hostname or "").lower().rstrip("."), parsed.port or 80
         # The status line carries no thread id: pair it with the oldest open
         # request for the same host and port.
         for thread, req in self.pending.items():
@@ -141,14 +147,15 @@ class LogParser:
 
 
 class State:
-    def __init__(self, run_dir, max_log_bytes=MAX_LOG_BYTES):
+    def __init__(self, run_dir, max_log_bytes=MAX_LOG_BYTES, max_last=MAX_LAST):
         self.run_dir = run_dir
         self.max_log_bytes = max_log_bytes
+        self.max_last = max_last
         with open(os.path.join(run_dir, "routes.json")) as f:
             self.routes = json.load(f)
         self.parsers = {p["name"]: LogParser(p["name"], self.routes) for p in self.routes["profiles"]}
         self.offsets = {name: 0 for name in self.parsers}
-        self.last = {}  # (profile, host) -> latest event
+        self.last = OrderedDict()  # (profile, host, port) -> latest event, bounded
         self.recent = []
         self.exits = {"direct": None, "upstreams": {}}
         self.lock = threading.Lock()
@@ -177,7 +184,11 @@ class State:
                 self.offsets[name] = 0
             with self.lock:
                 for event in events:
-                    self.last[(name, event["host"])] = event
+                    key = (name, event["host"], event["port"])
+                    self.last[key] = event
+                    self.last.move_to_end(key)
+                while len(self.last) > self.max_last:
+                    self.last.popitem(last=False)
                 self.recent = (self.recent + events)[-RECENT_LIMIT:]
 
     def probe(self):
@@ -196,7 +207,7 @@ class State:
         rules = profile["rules"]
         host = host.lower().rstrip(".")
         with self.lock:
-            last = self.last.get((profile["name"], host))
+            last = self.last.get((profile["name"], host, port))
             exits = self.exits
         rule_upstream = match(rules, host, port)
         upstream = last["upstream"] if last else rule_upstream
@@ -260,13 +271,14 @@ class Handler(BaseHTTPRequestHandler):
             if not profile:
                 return self.send_json(404, {"error": "unknown profile '%s'" % query.get("profile", "")})
             if url.path == "/api/connections":
-                limit = int(query.get("limit", "50")) if query.get("limit", "50").isdigit() else 50
+                limit = int(query["limit"]) if is_number(query.get("limit")) else 50
                 with state.lock:
-                    events = [e for e in state.recent if e["profile"] == profile["name"]][-limit:]
+                    events = [e for e in state.recent if e["profile"] == profile["name"]]
+                events = events[-limit:] if limit else []
                 return self.send_json(200, {"connections": events})
             host = query.get("host", "")
             port = query.get("port", "443")
-            if not host or not port.isdigit():
+            if not host or not is_number(port):
                 return self.send_json(400, {"error": "host and numeric port are required"})
             return self.send_json(200, state.route(profile, host, int(port)))
         return self.send_json(404, {"error": "not found"})

@@ -7,16 +7,13 @@
  *    API on 127.0.0.1:3127.
  *  - Shows the result as the toolbar badge of each tab.
  */
-/* global chrome, browser, importScripts, matchUpstream, portFromUrl, buildPac, proxyInfoFor, badgeFor, BADGE_COLORS */
+/* global chrome, browser, importScripts, matchUpstream, portFromUrl, buildPac, makeFirefoxProxyHandler, badgeFor, BADGE_COLORS */
 if (typeof importScripts === 'function' && typeof matchUpstream === 'undefined') importScripts('core.js');
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
 const IS_FIREFOX = typeof browser !== 'undefined';
 const STATUS_URL = 'http://127.0.0.1:3127';
 const PAGE_TYPES = { urls: ['<all_urls>'], types: ['main_frame'] };
-
-// Firefox decides per request; this mirrors the stored profile.
-let firefoxProfile = null;
 
 async function settings() {
   const { profile = null, routes = null } = await api.storage.local.get(['profile', 'routes']);
@@ -54,11 +51,11 @@ async function refreshRoutes() {
 }
 
 async function applyProxy() {
-  const { prof } = await settings();
   if (IS_FIREFOX) {
-    firefoxProfile = prof;
+    firefoxHandler.reset();
     return;
   }
+  const { prof } = await settings();
   if (!prof) {
     await chrome.proxy.settings.clear({ scope: 'regular' });
     return;
@@ -69,11 +66,11 @@ async function applyProxy() {
   });
 }
 
+// Registered synchronously at the top level so it is in place when the event
+// page wakes up; it waits for the stored profile before deciding.
+const firefoxHandler = makeFirefoxProxyHandler(async () => (await settings()).prof);
 if (IS_FIREFOX) {
-  browser.proxy.onRequest.addListener(
-    (details) => (firefoxProfile ? proxyInfoFor(firefoxProfile.rules, firefoxProfile.port, details.url) : { type: 'direct' }),
-    { urls: ['<all_urls>'] },
-  );
+  browser.proxy.onRequest.addListener((details) => firefoxHandler.onRequest(details), { urls: ['<all_urls>'] });
   browser.proxy.onError.addListener((err) => console.warn('logpose proxy error:', err.message));
 }
 
@@ -124,6 +121,7 @@ async function tabState(tabId) {
   }
   if (!/^(https?|wss?):$/.test(url.protocol)) return { state: { off: !profile, route: null }, host: null };
   if (!profile) return { state: { off: true }, host: url.hostname };
+  if (routes && !prof) return { state: { missingProfile: profile }, host: url.hostname };
 
   const host = url.hostname;
   const port = portFromUrl(url.href);
@@ -164,7 +162,7 @@ api.tabs.onUpdated.addListener((tabId, change) => {
 api.tabs.onRemoved.addListener((tabId) => api.storage.session.remove(['leg1:' + tabId, 'badge:' + tabId]));
 
 api.storage.onChanged.addListener(async (changes, area) => {
-  if (area === 'local' && changes.profile) {
+  if (area === 'local' && (changes.profile || changes.routes)) {
     await applyProxy();
     await updateActiveTabs();
   }

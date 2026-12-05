@@ -81,6 +81,25 @@ ip_rules=$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv
 [ "$ip_rules" = '[{"host":"100.30.232.92","port":8080,"subdomains":false,"upstream":"vpn"},{"host":"10.1.2.3","port":null,"subdomains":false,"upstream":"vpn"},{"host":"api.example.com","port":8443,"subdomains":true,"upstream":"vpn"}]' ] ||
   fail "ip-and-port: routes.json rules are $ip_rules"
 
+# Ports are normalized (leading zeros) so routes.json stays valid JSON.
+new_case port-leading-zero
+profile a 3128
+printf 'example.com:0443\n' > "$c/profiles/a/vpn.txt"
+run || fail "port-leading-zero: exit $? ($(cat "$scratch/stderr"))"
+has_line "$o/a.conf" 'forward .example.com:443/ vpn:8888' port-leading-zero
+python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["profiles"][0]["rules"][0]; sys.exit(r["port"] != 443)' "$o/routes.json" 2>/dev/null ||
+  fail "port-leading-zero: routes.json must be valid JSON with port 443"
+
+new_case port-out-of-range
+profile a 3128
+printf 'example.com:70000\n' > "$c/profiles/a/vpn.txt"
+expect_error port-out-of-range "profile a: invalid domain 'example.com:70000'"
+
+new_case port-zero
+profile a 3128
+printf 'example.com:0\n' > "$c/profiles/a/vpn.txt"
+expect_error port-zero "profile a: invalid domain 'example.com:0'"
+
 new_case bad-port
 profile a 3128
 printf 'api.example.com:http\n' > "$c/profiles/a/vpn.txt"

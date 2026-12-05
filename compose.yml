@@ -34,3 +34,5 @@ services:
     ports:
       # Loopback only. Each profile picks one port of this range.
       - 127.0.0.1:3128-3135:3128-3135
+      # Read-only status API used by the browser extension.
+      - 127.0.0.1:3127:3127

@@ -1,0 +1,26 @@
+{
+  "_comment": "Shared by the router (Python) and the extension (JavaScript) matchers. Rules are in privoxy order: the last matching rule wins.",
+  "rules": [
+    {"host": "example.com", "port": null, "subdomains": true, "upstream": "vpn"},
+    {"host": "api.example.com", "port": null, "subdomains": true, "upstream": "work"},
+    {"host": "example.net", "port": 8443, "subdomains": true, "upstream": "work"},
+    {"host": "10.1.2.3", "port": null, "subdomains": false, "upstream": "vpn"},
+    {"host": "100.30.232.92", "port": 8080, "subdomains": false, "upstream": "work"}
+  ],
+  "cases": [
+    {"host": "example.com", "port": 443, "expect": "vpn"},
+    {"host": "www.example.com", "port": 443, "expect": "vpn"},
+    {"host": "WWW.Example.COM.", "port": 443, "expect": "vpn"},
+    {"host": "api.example.com", "port": 443, "expect": "work"},
+    {"host": "v1.api.example.com", "port": 80, "expect": "work"},
+    {"host": "badexample.com", "port": 443, "expect": null},
+    {"host": "example.com.evil.org", "port": 443, "expect": null},
+    {"host": "example.net", "port": 8443, "expect": "work"},
+    {"host": "example.net", "port": 443, "expect": null},
+    {"host": "10.1.2.3", "port": 22, "expect": "vpn"},
+    {"host": "x.10.1.2.3", "port": 443, "expect": null},
+    {"host": "100.30.232.92", "port": 8080, "expect": "work"},
+    {"host": "100.30.232.92", "port": 443, "expect": null},
+    {"host": "unlisted.org", "port": 443, "expect": null}
+  ]
+}

@@ -13,7 +13,7 @@
 #                 matches only itself, and an optional ":port" narrows the rule
 # Unlisted domains go direct. Writes <out-dir>/<profile>.conf, <out-dir>/ports
 # (space-separated), <out-dir>/routes.json (the loaded rules, in privoxy order)
-# and <out-dir>/log/ (one connection log per profile). Exits 1 on any invalid
+# and <out-dir>/log/ (for one connection log per profile). Exits 1 on any invalid
 # input, before writing a partial config set.
 set -eu
 
@@ -105,7 +105,9 @@ for dir in "$profiles_dir"/*/; do
     printf 'accept-intercepted-requests 0\nkeep-alive-timeout 600\nsocket-timeout 600\n'
     # Connection log read by the status service: requests (1), connections and
     # the upstream used (2), and one line per request with its status (512).
-    printf 'logdir %s/log\nlogfile %s.log\ndebug 1\ndebug 2\ndebug 512\n' "$out_dir" "$name"
+    # With --no-daemon privoxy writes it to stderr; the entrypoint sends that to
+    # <out-dir>/log/<profile>.log.
+    printf 'debug 1\ndebug 2\ndebug 512\n'
     # privoxy applies the last matching forward rule: direct first, then domains.
     printf 'forward / .\n'
   } > "$conf"

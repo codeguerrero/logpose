@@ -52,6 +52,22 @@ c=$(connect 3128 https://1.1.1.1/); [ "$c" != 200 ] || fail 'profile a: 1.1.1.1:
 c=$(connect 3128 https://1.0.0.1/); [ "$c" = 200 ] || fail "profile a: unlisted 1.0.0.1 should go direct (got $c)"
 c=$(connect 3129 https://1.1.1.1/); [ "$c" = 200 ] || fail "profile b: 1.1.1.1 is unlisted there and should go direct (got $c)"
 
+# The status API reports what privoxy actually did, per connection.
+api() { docker exec "$name" curl -s --max-time 5 "http://127.0.0.1:3127$1"; }
+field() { python3 -c 'import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1], {"d": d}))' "$1"; }
+sleep 2
+r=$(api '/api/route?profile=a&host=example.org&port=443')
+[ "$(printf '%s' "$r" | field 'd["last"]["upstream"], d["last"]["observed"], d["last"]["ok"]')" = '(None, True, True)' ] ||
+  fail "status: example.org should be an observed, successful direct connection (got $r)"
+r=$(api '/api/route?profile=a&host=www.example.com&port=443')
+[ "$(printf '%s' "$r" | field 'd["rule_upstream"], d["last"]["upstream"], d["last"]["observed"], d["last"]["ok"]')" = "('up-http', 'up-http', True, False)" ] ||
+  fail "status: www.example.com should be an observed, failed up-http connection (got $r)"
+r=$(api '/api/route?profile=b&host=example.org&port=443')
+[ "$(printf '%s' "$r" | field 'd["last"]["upstream"], d["last"]["observed"], d["last"]["ok"]')" = "('up-socks', False, False)" ] ||
+  fail "status: a failed SOCKS connection should be inferred from the rules (got $r)"
+r=$(docker exec "$name" curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://evil.example' http://127.0.0.1:3127/api/routes)
+[ "$r" = 403 ] || fail "status: web page origins must be refused (got $r)"
+
 # Invalid profiles stop the container instead of serving a partial config.
 echo 'bad domain' > "$cfg/profiles/a/up-http.txt"
 docker restart "$name" >/dev/null 2>&1

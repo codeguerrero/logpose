@@ -43,8 +43,6 @@ grep -Eq '^forward-|^forward \.' "$o/b.conf" && fail "basic: profile without lis
   fail "basic: the direct default must come before the domain rules (last match wins)"
 [ "$(cat "$o/ports")" = '3128 3129' ] || fail "basic: ports file is '$(cat "$o/ports")'"
 # Each privoxy logs its connections to its own file for the status service.
-has_line "$o/a.conf" "logdir $o/log" basic
-has_line "$o/a.conf" 'logfile a.log' basic
 has_line "$o/a.conf" 'debug 1' basic
 has_line "$o/a.conf" 'debug 2' basic
 has_line "$o/a.conf" 'debug 512' basic

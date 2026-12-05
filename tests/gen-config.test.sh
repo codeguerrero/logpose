@@ -42,6 +42,17 @@ grep -Eq '^forward-|^forward \.' "$o/b.conf" && fail "basic: profile without lis
 [ "$(grep -n 'forward / \.' "$o/a.conf" | cut -d: -f1)" -lt "$(grep -n 'forward-socks5t' "$o/a.conf" | cut -d: -f1)" ] ||
   fail "basic: the direct default must come before the domain rules (last match wins)"
 [ "$(cat "$o/ports")" = '3128 3129' ] || fail "basic: ports file is '$(cat "$o/ports")'"
+# Each privoxy logs its connections to its own file for the status service.
+has_line "$o/a.conf" "logdir $o/log" basic
+has_line "$o/a.conf" 'logfile a.log' basic
+has_line "$o/a.conf" 'debug 1' basic
+has_line "$o/a.conf" 'debug 2' basic
+has_line "$o/a.conf" 'debug 512' basic
+[ -d "$o/log" ] || fail "basic: log dir was not created"
+# routes.json describes the loaded rules, in privoxy order, for the status API.
+expected_routes='{"upstreams":[{"name":"vpn","type":"http","address":"vpn:8888"},{"name":"work-proxy","type":"socks5","address":"work-proxy:1080"}],"profiles":[{"name":"a","port":3128,"rules":[{"host":"video.example.org","port":null,"subdomains":true,"upstream":"vpn"},{"host":"gitlab.example.com","port":null,"subdomains":true,"upstream":"work-proxy"}]},{"name":"b","port":3129,"rules":[]}]}'
+actual_routes=$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1])), separators=(",", ":")))' "$o/routes.json" 2>&1)
+[ "$actual_routes" = "$expected_routes" ] || fail "basic: routes.json is $actual_routes"
 
 # Upstream names and addresses come only from upstreams.conf.
 new_case custom-upstreams
@@ -68,6 +79,9 @@ run || fail "ip-and-port: exit $? ($(cat "$scratch/stderr"))"
 has_line "$o/a.conf" 'forward 100.30.232.92:8080/ vpn:8888' ip-and-port
 has_line "$o/a.conf" 'forward 10.1.2.3/ vpn:8888' ip-and-port
 has_line "$o/a.conf" 'forward .api.example.com:8443/ vpn:8888' ip-and-port
+ip_rules=$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["profiles"][0]["rules"], separators=(",", ":")))' "$o/routes.json" 2>&1)
+[ "$ip_rules" = '[{"host":"100.30.232.92","port":8080,"subdomains":false,"upstream":"vpn"},{"host":"10.1.2.3","port":null,"subdomains":false,"upstream":"vpn"},{"host":"api.example.com","port":8443,"subdomains":true,"upstream":"vpn"}]' ] ||
+  fail "ip-and-port: routes.json rules are $ip_rules"
 
 new_case bad-port
 profile a 3128
@@ -98,6 +112,11 @@ new_case bad-upstream-address
 printf 'vpn http vpn\n' > "$c/upstreams.conf"
 profile a 3128
 expect_error bad-upstream-address "upstreams.conf line 1: address 'vpn' must be host:port"
+
+new_case bad-upstream-host
+printf 'vpn http "vpn":8888\n' > "$c/upstreams.conf"
+profile a 3128
+expect_error bad-upstream-host "upstreams.conf line 1: address '\"vpn\":8888' must be host:port"
 
 new_case bad-upstream-fields
 printf 'vpn http\n' > "$c/upstreams.conf"

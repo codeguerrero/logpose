@@ -11,9 +11,10 @@
 #   <name>.txt    domains sent through upstream <name>, one per line;
 #                 "example.com" also covers its subdomains, an IPv4 address
 #                 matches only itself, and an optional ":port" narrows the rule
-# Unlisted domains go direct. Writes <out-dir>/<profile>.conf and
-# <out-dir>/ports (space-separated). Exits 1 on any invalid input, before
-# writing a partial config set.
+# Unlisted domains go direct. Writes <out-dir>/<profile>.conf, <out-dir>/ports
+# (space-separated), <out-dir>/routes.json (the loaded rules, in privoxy order)
+# and <out-dir>/log/ (one connection log per profile). Exits 1 on any invalid
+# input, before writing a partial config set.
 set -eu
 
 port_min=3128
@@ -63,7 +64,9 @@ while IFS= read -r line || [ -n "$line" ]; do
   case "$port" in
     '' | *[!0-9]*) die "$where: address '$3' must be host:port" ;;
   esac
-  [ -n "$host" ] || die "$where: address '$3' must be host:port"
+  case "$host" in
+    '' | *[!A-Za-z0-9.-]*) die "$where: address '$3' must be host:port" ;;
+  esac
   if awk -v n="$1" '$1 == n { found = 1 } END { exit !found }' "$work/upstreams"; then
     die "$where: upstream '$1' is already defined"
   fi
@@ -100,11 +103,15 @@ for dir in "$profiles_dir"/*/; do
     printf 'listen-address 0.0.0.0:%s\n' "$port"
     printf 'toggle 0\nenable-remote-toggle 0\nenable-edit-actions 0\n'
     printf 'accept-intercepted-requests 0\nkeep-alive-timeout 600\nsocket-timeout 600\n'
+    # Connection log read by the status service: requests (1), connections and
+    # the upstream used (2), and one line per request with its status (512).
+    printf 'logdir %s/log\nlogfile %s.log\ndebug 1\ndebug 2\ndebug 512\n' "$out_dir" "$name"
     # privoxy applies the last matching forward rule: direct first, then domains.
     printf 'forward / .\n'
   } > "$conf"
 
   : > "$work/$name.domains"
+  : > "$work/$name.rules"
   for list in "$dir"/*.txt; do
     [ -f "$list" ] || continue
     upstream=${list##*/}
@@ -148,11 +155,20 @@ for dir in "$profiles_dir"/*/; do
       else
         printf 'forward %s %s\n' "$pattern" "$address"
       fi >> "$conf"
+      case "$pattern" in .*) subdomains=true ;; *) subdomains=false ;; esac
+      printf '{"host":"%s","port":%s,"subdomains":%s,"upstream":"%s"}\n' \
+        "$host" "${port_suffix#:}" "$subdomains" "$upstream" | sed 's/"port":,/"port":null,/' >> "$work/$name.rules"
     done
   done
+  printf '{"name":"%s","port":%s,"rules":[%s]}\n' "$name" "$port" \
+    "$(paste -sd , "$work/$name.rules")" >> "$work/profiles.json"
 done
 
 [ "$found" -eq 1 ] || die "no profiles in $profiles_dir"
+
+# Names, hosts and addresses were validated above, so they need no escaping.
+upstreams_json=$(awk '{ printf "%s{\"name\":\"%s\",\"type\":\"%s\",\"address\":\"%s\"}", sep, $1, $2, $3; sep = "," }' "$work/upstreams")
+printf '{"upstreams":[%s],"profiles":[%s]}\n' "$upstreams_json" "$(paste -sd , "$work/profiles.json")" > "$work/routes.json"
 
 mkdir -p "$out_dir"
 rm -f "$out_dir"/*.conf
@@ -160,3 +176,5 @@ for conf in "$work"/*.conf; do
   cp "$conf" "$out_dir/"
 done
 printf '%s\n' "$ports" > "$out_dir/ports"
+cp "$work/routes.json" "$out_dir/routes.json"
+mkdir -p "$out_dir/log"

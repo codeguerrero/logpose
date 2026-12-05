@@ -114,3 +114,31 @@ test('badge: a direct connection for a listed host is an error', () => {
   const b = core.badgeFor({ route: route({ last: { upstream: null, observed: true, ok: true } }), leg1: { viaRouter: true } });
   assert.equal(b.level, 'error');
 });
+
+// Chrome 148+ also exposes the extension APIs as `browser`, so the background
+// must not take Firefox-only paths (proxy.onRequest) just because it exists.
+function fakeExtensionApi({ firefoxProxy }) {
+  const any = () => new Proxy(function () {}, {
+    get: (t, k) => (k === 'then' ? undefined : any()),
+    apply: () => Promise.resolve({}),
+  });
+  const proxy = { settings: { set: async () => {}, clear: async () => {} } };
+  if (firefoxProxy) proxy.onRequest = proxy.onError = { addListener: () => {} };
+  return new Proxy({}, { get: (t, k) => (k === 'proxy' ? proxy : any()) });
+}
+
+function loadBackground(globals) {
+  const sandbox = { ...core, console, setTimeout, clearTimeout, URL, URLSearchParams, AbortController, ...globals };
+  vm.runInNewContext(readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8'), sandbox);
+}
+
+test('background loads in Chrome 148+, where browser is an alias of chrome', () => {
+  const chrome = fakeExtensionApi({ firefoxProxy: false });
+  assert.doesNotThrow(() => loadBackground({ chrome, browser: chrome }));
+});
+
+test('background still loads in older Chrome (no browser) and in Firefox', () => {
+  assert.doesNotThrow(() => loadBackground({ chrome: fakeExtensionApi({ firefoxProxy: false }) }));
+  const browser = fakeExtensionApi({ firefoxProxy: true });
+  assert.doesNotThrow(() => loadBackground({ browser, chrome: browser }));
+});

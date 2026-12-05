@@ -21,7 +21,7 @@ services:
       HTTPPROXY: "on"
       HTTPPROXY_LISTENING_ADDRESS: ":8888"
       HTTPPROXY_LOG: "off"
-      DOT: "on"
+      DNS_SERVER: "on"
       TZ: ${TZ:-America/Santiago}
 
   router:

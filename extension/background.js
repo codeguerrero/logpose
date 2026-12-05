@@ -11,7 +11,9 @@
 if (typeof importScripts === 'function' && typeof matchUpstream === 'undefined') importScripts('core.js');
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
-const IS_FIREFOX = typeof browser !== 'undefined';
+// Feature check, not `typeof browser`: Chrome 148+ also defines `browser`, but
+// only Firefox has proxy.onRequest (Chrome proxies through a PAC script).
+const IS_FIREFOX = !!(api.proxy && api.proxy.onRequest);
 const STATUS_URL = 'http://127.0.0.1:3127';
 const PAGE_TYPES = { urls: ['<all_urls>'], types: ['main_frame'] };
 

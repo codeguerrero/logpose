@@ -36,6 +36,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 RUN_DIR = os.environ.get("LOGPOSE_RUN_DIR", "/run/logpose")
 LISTEN_PORT = int(os.environ.get("LOGPOSE_STATUS_PORT", "3127"))
 PROBE_INTERVAL = int(os.environ.get("LOGPOSE_PROBE_INTERVAL", "60"))
+# While any exit is down (e.g. gluetun still connecting), measure again sooner.
+PROBE_RETRY_INTERVAL = int(os.environ.get("LOGPOSE_PROBE_RETRY_INTERVAL", "5"))
 IP_ENDPOINT = os.environ.get("IP_ENDPOINT", "https://ipinfo.io/json")
 ALLOWED_HOSTS = {"127.0.0.1:%d" % LISTEN_PORT, "localhost:%d" % LISTEN_PORT}
 ALLOWED_HOSTS.update(h for h in os.environ.get("LOGPOSE_STATUS_HOSTS", "").split(",") if h)
@@ -270,6 +272,12 @@ class State:
                 "rule_upstream": rule_upstream, "last": last, "exit": exit_info}
 
 
+def next_probe_delay(exits):
+    """Seconds until the next exit probe: short while any exit is down."""
+    results = [exits.get("direct")] + list(exits.get("upstreams", {}).values())
+    return PROBE_INTERVAL if all(r and r.get("ok") for r in results) else PROBE_RETRY_INTERVAL
+
+
 def probe_upstream(up, direct):
     scheme = "socks5h" if up["type"] == "socks5" else "http"
     result = probe_exit("%s://%s" % (scheme, up["address"]))
@@ -403,7 +411,9 @@ def main():
     def probe_loop():
         while True:
             state.probe()
-            time.sleep(PROBE_INTERVAL)
+            with state.lock:
+                delay = next_probe_delay(state.exits)
+            time.sleep(delay)
 
     threading.Thread(target=collect_loop, daemon=True).start()
     threading.Thread(target=probe_loop, daemon=True).start()

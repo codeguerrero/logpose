@@ -227,6 +227,23 @@ class LogRotationTest(unittest.TestCase):
         self.assertIn(("a", "h29.example.org", 443), state.last)
 
 
+class ProbeDelayTest(unittest.TestCase):
+    """Exits are measured every PROBE_INTERVAL, faster while any of them is down."""
+
+    def test_all_up_waits_the_normal_interval(self):
+        exits = {"direct": {"ok": True}, "upstreams": {"vpn": {"ok": True}, "work": {"ok": True}}}
+        self.assertEqual(status.next_probe_delay(exits), status.PROBE_INTERVAL)
+
+    def test_any_exit_down_probes_again_soon(self):
+        for exits in ({"direct": {"ok": True}, "upstreams": {"vpn": {"ok": False}}},
+                      {"direct": {"ok": False}, "upstreams": {"vpn": {"ok": True}}},
+                      {"direct": None, "upstreams": {}}):
+            self.assertEqual(status.next_probe_delay(exits), status.PROBE_RETRY_INTERVAL, exits)
+
+    def test_no_upstreams_and_direct_up_waits_the_normal_interval(self):
+        self.assertEqual(status.next_probe_delay({"direct": {"ok": True}, "upstreams": {}}), status.PROBE_INTERVAL)
+
+
 class FakeGluetun:
     """Control server double: records PUT /v1/vpn/status calls."""
 

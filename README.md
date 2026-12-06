@@ -126,7 +126,7 @@ The badge is built from three **observed** legs, not from the rules alone:
 | --- | --- |
 | 1. browser → router | the extension: Firefox reports the proxy each request used; Chrome reports the address it connected to (`127.0.0.1` = router) |
 | 2. router → upstream | the router: each privoxy connection, with the upstream used and whether it worked |
-| 3. upstream → internet | the router: the exit IP and country of every upstream, probed every minute and compared with the direct IP |
+| 3. upstream → internet | the router: the exit IP and country of every upstream, probed every minute (every 5 s while one is down) and compared with the direct IP |
 
 | Badge | Meaning |
 | --- | --- |

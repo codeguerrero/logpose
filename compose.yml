@@ -16,6 +16,10 @@ services:
       - /dev/net/tun:/dev/net/tun
     # Provider, protocol, credentials and server choice: see vpn.env.example.
     env_file: vpn.env
+    volumes:
+      # API key for the control server (:8000, internal only); the router uses
+      # it to ask for a new VPN connection. See config.example/vpn-auth/.
+      - ./config/vpn-auth:/gluetun/auth:ro
     environment:
       # Fixed: the router reaches the VPN only through this HTTP proxy.
       HTTPPROXY: "on"
@@ -37,5 +41,5 @@ services:
     ports:
       # Loopback only. Each profile picks one port of this range.
       - 127.0.0.1:3128-3135:3128-3135
-      # Read-only status API used by the browser extension.
+      # Status API used by the browser extension (read-only, plus VPN rotation).
       - 127.0.0.1:3127:3127

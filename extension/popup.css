@@ -45,6 +45,9 @@ table { width: 100%; border-collapse: collapse; }
 td { padding: 3px 0; border-bottom: 1px solid var(--border); }
 td:last-child { text-align: right; color: var(--muted); }
 .error { color: var(--error); }
+#rotate-status.ok { color: var(--ok); }
+#rotate-status.pending { color: var(--pending); }
+#rotate-status { font-size: 12px; text-align: right; }
 footer { margin-top: 12px; text-align: right; }
 #permission { border: 1px solid var(--pending); border-radius: 6px; padding: 8px; margin-bottom: 10px; }
 #permission p { margin: 0 0 6px; }

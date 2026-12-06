@@ -1,4 +1,4 @@
-/* global chrome, browser */
+/* global chrome, browser, rotateMessage */
 const api = typeof browser !== 'undefined' ? browser : chrome;
 const STATUS_URL = 'http://127.0.0.1:3127';
 const $ = (id) => document.getElementById(id);
@@ -87,6 +87,26 @@ $('profile').addEventListener('change', async (e) => {
 });
 $('grant').addEventListener('click', async () => {
   await api.permissions.request({ origins: ['<all_urls>'] });
+  render();
+});
+$('rotate').addEventListener('click', async () => {
+  const button = $('rotate');
+  const status = $('rotate-status');
+  button.disabled = true;
+  status.className = 'pending';
+  text(status, 'Reconnecting the VPN… (can take a few minutes)');
+  let result;
+  try {
+    // The custom header is what lets the router tell the extension from a web page.
+    const resp = await fetch(STATUS_URL + '/api/vpn/rotate', {
+      method: 'POST', cache: 'no-store', headers: { 'X-Logpose-Action': 'rotate-vpn' } });
+    result = rotateMessage(resp.status, await resp.json().catch(() => null));
+  } catch (e) {
+    result = rotateMessage(0, { error: `router unreachable (${e.message})` });
+  }
+  status.className = result.level;
+  text(status, result.text);
+  button.disabled = false;
   render();
 });
 $('refresh').addEventListener('click', async () => {

@@ -142,3 +142,13 @@ test('background still loads in older Chrome (no browser) and in Firefox', () =>
   const browser = fakeExtensionApi({ firefoxProxy: true });
   assert.doesNotThrow(() => loadBackground({ browser, chrome: browser }));
 });
+
+test('rotateMessage reports the new VPN IP, an unchanged server, and failures', () => {
+  assert.deepEqual(core.rotateMessage(200, { old_ip: '2.2.2.2', new_ip: '3.3.3.3', country: 'US', changed: true }),
+    { level: 'ok', text: 'New VPN IP: 2.2.2.2 → 3.3.3.3 (US)' });
+  assert.deepEqual(core.rotateMessage(200, { old_ip: null, new_ip: '3.3.3.3', country: 'US', changed: false }),
+    { level: 'pending', text: 'New VPN IP: unknown → 3.3.3.3 (US), same server picked: try again' });
+  assert.deepEqual(core.rotateMessage(503, { error: 'VPN control is not configured' }),
+    { level: 'error', text: 'VPN rotation failed: VPN control is not configured' });
+  assert.deepEqual(core.rotateMessage(502, null), { level: 'error', text: 'VPN rotation failed: HTTP 502' });
+});

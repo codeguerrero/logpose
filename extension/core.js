@@ -148,8 +148,17 @@ function exitLine(exit, errors) {
   return '\n' + text;
 }
 
+/* Text for the result of POST /api/vpn/rotate. */
+function rotateMessage(code, body) {
+  if (code === 200) {
+    var line = 'New VPN IP: ' + (body.old_ip || 'unknown') + ' → ' + body.new_ip + (body.country ? ' (' + body.country + ')' : '');
+    return { level: body.changed ? 'ok' : 'pending', text: body.changed ? line : line + ', same server picked: try again' };
+  }
+  return { level: 'error', text: 'VPN rotation failed: ' + ((body && body.error) || 'HTTP ' + code) };
+}
+
 var BADGE_COLORS = { ok: '#1a7f37', pending: '#9a6700', error: '#cf222e', direct: '#6e7781', off: '#6e7781' };
 
 if (typeof module !== 'undefined') {
-  module.exports = { matchUpstream, portFromUrl, buildPac, proxyInfoFor, makeFirefoxProxyHandler, label, badgeFor, BADGE_COLORS };
+  module.exports = { matchUpstream, portFromUrl, buildPac, proxyInfoFor, makeFirefoxProxyHandler, label, badgeFor, rotateMessage, BADGE_COLORS };
 }

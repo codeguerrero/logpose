@@ -78,9 +78,27 @@ const route = (over) => ({ rule_upstream: 'vpn', last: { upstream: 'vpn', observ
 test('badge: green only when the three legs are observed and healthy', () => {
   const b = core.badgeFor({ route: route(), leg1: { viaRouter: true } });
   assert.deepEqual([b.text, b.level], ['VPN', 'ok']);
-  assert.match(b.title, /browser → router: observed/);
-  assert.match(b.title, /router → vpn: observed, connected/);
-  assert.match(b.title, /exit: 2\.2\.2\.2 \(US\)/);
+  assert.equal(b.title, 'logpose · vpn\nBrowser → router\nRouter → vpn\nExit: 2.2.2.2 (US)');
+  assert.deepEqual(b.lines, [
+    { text: 'Browser → router', level: 'ok' },
+    { text: 'Router → vpn', level: 'ok' },
+    { text: 'Exit: 2.2.2.2 (US)', level: 'ok' },
+  ]);
+});
+
+test('badge lines are short and carry their own level', () => {
+  const lines = (state) => core.badgeFor(state).lines.map((l) => l.level + ' ' + l.text);
+  assert.deepEqual(lines({ route: route({ last: null }), leg1: null }),
+    ['pending Browser → router: waiting', 'pending Router → vpn: waiting', 'ok Exit: 2.2.2.2 (US)']);
+  assert.deepEqual(lines({ route: route({ last: { upstream: 'vpn', observed: false, ok: true } }), leg1: { viaRouter: false } }),
+    ['error Browser → router: bypassed', 'pending Router → vpn: assumed', 'ok Exit: 2.2.2.2 (US)']);
+  assert.deepEqual(lines({ route: route({ last: { upstream: 'vpn', observed: true, ok: false }, exit: { ...okExit, leak: true } }), leg1: { viaRouter: true } }),
+    ['ok Browser → router', 'error Router → vpn: failed', 'error Exit: 2.2.2.2 = your IP (leak)']);
+  assert.deepEqual(lines({ route: route({ last: { upstream: null, observed: true, ok: true }, exit: { ok: false } }), leg1: { viaRouter: true } }),
+    ['ok Browser → router', 'error Router → direct, not vpn', 'error Exit: down']);
+  assert.deepEqual(lines({ route: null, routerError: 'timeout', listed: true, upstream: 'vpn' }), ['error Router unreachable: timeout']);
+  assert.deepEqual(lines({ route: { rule_upstream: null, last: null, exit: okExit }, leg1: null }), ['info Direct', 'ok Exit: 2.2.2.2 (US)']);
+  assert.deepEqual(lines({ off: true }), ['info Off']);
 });
 
 test('badge: amber while a leg is not observed yet', () => {
@@ -107,7 +125,7 @@ test('badge: empty when the host goes direct, and when the extension is off', ()
 test('badge: a selected profile missing from the router is an error, not direct', () => {
   const b = core.badgeFor({ missingProfile: 'nb' });
   assert.equal(b.level, 'error');
-  assert.match(b.title, /profile 'nb' no longer exists/);
+  assert.deepEqual(b.lines, [{ text: "Profile 'nb' not found: pick another", level: 'error' }]);
 });
 
 test('badge: a direct connection for a listed host is an error', () => {
@@ -141,4 +159,14 @@ test('background still loads in older Chrome (no browser) and in Firefox', () =>
   assert.doesNotThrow(() => loadBackground({ chrome: fakeExtensionApi({ firefoxProxy: false }) }));
   const browser = fakeExtensionApi({ firefoxProxy: true });
   assert.doesNotThrow(() => loadBackground({ browser, chrome: browser }));
+});
+
+test('rotateMessage reports the new VPN IP, an unchanged server, and failures', () => {
+  assert.deepEqual(core.rotateMessage(200, { old_ip: '2.2.2.2', new_ip: '3.3.3.3', country: 'US', changed: true }),
+    { level: 'ok', text: 'New IP: 2.2.2.2 → 3.3.3.3 (US)' });
+  assert.deepEqual(core.rotateMessage(200, { old_ip: null, new_ip: '3.3.3.3', country: 'US', changed: false }),
+    { level: 'pending', text: 'Same IP: 3.3.3.3 (US), try again' });
+  assert.deepEqual(core.rotateMessage(503, { error: 'VPN control is not configured' }),
+    { level: 'error', text: 'Failed: VPN control is not configured' });
+  assert.deepEqual(core.rotateMessage(502, null), { level: 'error', text: 'Failed: HTTP 502' });
 });

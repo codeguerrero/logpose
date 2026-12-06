@@ -53,6 +53,24 @@ Check health and the exit IP of each route:
 sh scripts/check.sh
 ```
 
+### New VPN exit IP
+
+Ask the VPN for a new connection (gluetun picks another random server allowed by `vpn.env`) and print the new exit IP. The extension popup has the same action: **New VPN IP**.
+
+```sh
+sh scripts/rotate-vpn.sh
+```
+
+It needs an API key for gluetun's control server, once:
+
+```sh
+cp -R config.example/vpn-auth config/   # skip if config/vpn-auth/config.toml exists
+sed -i '' "s/CHANGE_ME/$(openssl rand -hex 24)/" config/vpn-auth/config.toml
+docker compose up -d
+```
+
+While gluetun reconnects (from seconds to a few minutes if several servers fail its health check), sites routed through `vpn` fail instead of going direct. If gluetun picks the same server, the IP does not change: run it again.
+
 ### Upstreams
 
 `config/upstreams.conf` declares where traffic can go, one per line:
@@ -108,7 +126,7 @@ The badge is built from three **observed** legs, not from the rules alone:
 | --- | --- |
 | 1. browser → router | the extension: Firefox reports the proxy each request used; Chrome reports the address it connected to (`127.0.0.1` = router) |
 | 2. router → upstream | the router: each privoxy connection, with the upstream used and whether it worked |
-| 3. upstream → internet | the router: the exit IP and country of every upstream, probed every minute and compared with the direct IP |
+| 3. upstream → internet | the router: the exit IP and country of every upstream, probed every minute (every 5 s while one is down) and compared with the direct IP |
 
 | Badge | Meaning |
 | --- | --- |
@@ -125,7 +143,7 @@ The popup lists the legs of the current tab and the exit IP of every route. What
 
 ### Status API
 
-The extension reads `http://127.0.0.1:3127` (loopback only, read-only): `/api/routes`, `/api/exits`, `/api/connections?profile=`, `/api/route?profile=&host=&port=`. Requests from web pages (an `Origin` that is not an extension) and requests with an unexpected `Host` header (DNS rebinding) are refused, and no CORS header is sent, so websites cannot read your routes. Exit IPs are looked up at `https://ipinfo.io/json` (set `IP_ENDPOINT` on the router to change it).
+The extension reads `http://127.0.0.1:3127` (loopback only): `/api/routes`, `/api/exits`, `/api/connections?profile=`, `/api/route?profile=&host=&port=`. Its one write action is `POST /api/vpn/rotate` (the **New VPN IP** button and `scripts/rotate-vpn.sh`), which also requires the header `X-Logpose-Action: rotate-vpn`. Requests from web pages (an `Origin` that is not an extension) and requests with an unexpected `Host` header (DNS rebinding) are refused, and no CORS header is sent, so websites can neither read your routes nor send that header. Exit IPs are looked up at `https://ipinfo.io/json` (set `IP_ENDPOINT` on the router to change it).
 
 ### Switching VPN provider
 

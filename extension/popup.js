@@ -33,13 +33,6 @@ async function renderProfiles() {
   select.value = profile || '';
 }
 
-function legClass(line) {
-  if (/DIRECT|failed|down|leak|unreachable|not the expected/.test(line)) return 'error';
-  if (/not observed yet|no connection yet|inferred/.test(line)) return 'pending';
-  if (/^exit: /.test(line) || /observed/.test(line)) return 'ok';
-  return 'info';
-}
-
 async function renderTab() {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   const legs = $('legs');
@@ -48,10 +41,11 @@ async function renderTab() {
   const saved = (await api.storage.session.get('badge:' + tab.id))['badge:' + tab.id];
   text($('tab-host'), (saved && saved.host) || '—');
   if (!saved) return;
-  const lines = saved.badge.title.split('\n');
-  for (const line of lines.slice(saved.badge.level === 'direct' || saved.badge.level === 'off' ? 0 : 1)) {
-    const li = text(document.createElement('li'), line);
-    li.className = legClass(line);
+  // Badges saved by an older version have no lines: show their title as is.
+  const lines = saved.badge.lines || saved.badge.title.split('\n').map((t) => ({ text: t, level: 'info' }));
+  for (const l of lines) {
+    const li = text(document.createElement('li'), l.text);
+    li.className = l.level;
     legs.append(li);
   }
 }
@@ -66,14 +60,14 @@ async function renderExits() {
     for (const [name, e] of rows) {
       const tr = document.createElement('tr');
       tr.append(text(document.createElement('td'), name));
-      const value = !e ? 'not probed yet' : !e.ok ? 'down' : `${e.ip}${e.country ? ' · ' + e.country : ''}${e.leak ? ' · LEAK' : ''}`;
+      const value = !e ? 'checking…' : !e.ok ? 'down' : `${e.ip}${e.country ? ' · ' + e.country : ''}${e.leak ? ' · leak' : ''}`;
       const td = text(document.createElement('td'), value);
       if (e && (!e.ok || e.leak)) td.className = 'error';
       tr.append(td);
       tbody.append(tr);
     }
   } catch (e) {
-    text($('router-error'), `Router status unreachable (${e.message}). Is logpose running?`).hidden = false;
+    text($('router-error'), `Router unreachable (${e.message}). Is logpose running?`).hidden = false;
   }
 }
 
@@ -94,7 +88,7 @@ $('rotate').addEventListener('click', async () => {
   const status = $('rotate-status');
   button.disabled = true;
   status.className = 'pending';
-  text(status, 'Reconnecting the VPN… (can take a few minutes)');
+  text(status, 'Reconnecting… (up to a few min)');
   let result;
   try {
     // The custom header is what lets the router tell the extension from a web page.

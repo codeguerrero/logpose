@@ -86,75 +86,75 @@ function label(name) {
  *   routerError  why the router could not be read
  *   listed, upstream  local rule decision, used when the router is unreachable
  *   leg1         { viaRouter: bool } from webRequest, or null if not seen yet
+ * Returns { text, level, title, lines }: lines are [{ text, level }] for the
+ * popup, and title is the same text for the toolbar tooltip.
  * Levels: off, direct, ok (all three legs observed and healthy), pending (a leg
  * not observed yet), error (a leg failed or leaks).
  */
 function badgeFor(state) {
-  if (state.off) return { text: '', level: 'off', title: 'logpose: off' };
+  if (state.off) return badge('', 'off', 'logpose: off', [line('Off', 'info')]);
   if (state.missingProfile) {
-    return { text: '!', level: 'error',
-      title: "logpose: profile '" + state.missingProfile + "' no longer exists in the router; pick another one" };
+    var missing = "Profile '" + state.missingProfile + "' not found: pick another";
+    return badge('!', 'error', 'logpose: ' + missing, [line(missing, 'error')]);
   }
   if (!state.route) {
     if (state.listed) {
-      return { text: label(state.upstream), level: 'error',
-        title: 'logpose · ' + state.upstream + '\nrouter status unreachable: ' + (state.routerError || 'unknown') };
+      var down = line('Router unreachable: ' + (state.routerError || 'unknown'), 'error');
+      return badge(label(state.upstream), 'error', 'logpose · ' + state.upstream + '\n' + down.text, [down]);
     }
-    return { text: '', level: 'direct', title: 'logpose: direct' };
+    return badge('', 'direct', 'logpose: direct', [line('Direct', 'info')]);
   }
   var r = state.route;
   var expected = r.rule_upstream;
-  if (!expected) return { text: '', level: 'direct', title: 'logpose: direct' + exitLine(r.exit, []) };
-
-  var errors = [];
-  var pending = [];
-  var lines = ['logpose · ' + expected];
-
-  if (!state.leg1) note(pending, lines, 'browser → router: not observed yet');
-  else if (!state.leg1.viaRouter) note(errors, lines, 'browser → router: went DIRECT');
-  else lines.push('browser → router: observed');
-
-  var last = r.last;
-  if (!last) {
-    note(pending, lines, 'router → ' + expected + ': no connection yet');
-  } else if (last.observed && last.upstream !== expected) {
-    note(errors, lines, 'router → ' + (last.upstream || 'DIRECT') + ': not the expected ' + expected);
-  } else if (!last.ok) {
-    note(errors, lines, 'router → ' + expected + ': connection failed' + (last.observed ? '' : ' (upstream inferred)'));
-  } else if (!last.observed) {
-    note(pending, lines, 'router → ' + expected + ': connected (upstream inferred)');
-  } else {
-    lines.push('router → ' + expected + ': observed, connected');
+  if (!expected) {
+    var directLines = [line('Direct', 'info'), exitLine(r.exit)];
+    return badge('', 'direct', 'logpose: direct\n' + directLines[1].text, directLines);
   }
 
-  var exitText = exitLine(r.exit, errors);
-  lines.push(exitText.slice(1));
+  var lines = [];
+  if (!state.leg1) lines.push(line('Browser → router: waiting', 'pending'));
+  else if (!state.leg1.viaRouter) lines.push(line('Browser → router: bypassed', 'error'));
+  else lines.push(line('Browser → router', 'ok'));
 
-  var level = errors.length ? 'error' : pending.length ? 'pending' : 'ok';
-  return { text: label(expected), level: level, title: lines.join('\n') };
+  var last = r.last;
+  var leg2 = 'Router → ' + expected;
+  if (!last) lines.push(line(leg2 + ': waiting', 'pending'));
+  else if (last.observed && last.upstream !== expected) {
+    lines.push(line('Router → ' + (last.upstream || 'direct') + ', not ' + expected, 'error'));
+  } else if (!last.ok) lines.push(line(leg2 + ': failed', 'error'));
+  else if (!last.observed) lines.push(line(leg2 + ': assumed', 'pending'));
+  else lines.push(line(leg2, 'ok'));
+
+  lines.push(exitLine(r.exit));
+
+  var levels = lines.map(function (l) { return l.level; });
+  var level = levels.indexOf('error') >= 0 ? 'error' : levels.indexOf('pending') >= 0 ? 'pending' : 'ok';
+  var title = ['logpose · ' + expected].concat(lines.map(function (l) { return l.text; })).join('\n');
+  return badge(label(expected), level, title, lines);
 }
 
-function note(list, lines, text) {
-  list.push(text);
-  lines.push(text);
+function badge(text, level, title, lines) {
+  return { text: text, level: level, title: title, lines: lines };
 }
 
-function exitLine(exit, errors) {
-  var text;
-  if (!exit || !exit.ok) text = 'exit: down';
-  else if (exit.leak) text = 'exit: ' + exit.ip + ' is the direct IP (leak)';
-  else return '\nexit: ' + exit.ip + (exit.country ? ' (' + exit.country + ')' : '');
-  errors.push(text);
-  return '\n' + text;
+function line(text, level) {
+  return { text: text, level: level };
+}
+
+function exitLine(exit) {
+  if (!exit || !exit.ok) return line('Exit: down', 'error');
+  if (exit.leak) return line('Exit: ' + exit.ip + ' = your IP (leak)', 'error');
+  return line('Exit: ' + exit.ip + (exit.country ? ' (' + exit.country + ')' : ''), 'ok');
 }
 
 /* Text for the result of POST /api/vpn/rotate. */
 function rotateMessage(code, body) {
   if (code === 200) {
-    var line = 'New VPN IP: ' + (body.old_ip || 'unknown') + ' → ' + body.new_ip + (body.country ? ' (' + body.country + ')' : '');
-    return { level: body.changed ? 'ok' : 'pending', text: body.changed ? line : line + ', same server picked: try again' };
+    var where = body.new_ip + (body.country ? ' (' + body.country + ')' : '');
+    if (!body.changed) return { level: 'pending', text: 'Same IP: ' + where + ', try again' };
+    return { level: 'ok', text: 'New IP: ' + (body.old_ip || '?') + ' → ' + where };
   }
-  return { level: 'error', text: 'VPN rotation failed: ' + ((body && body.error) || 'HTTP ' + code) };
+  return { level: 'error', text: 'Failed: ' + ((body && body.error) || 'HTTP ' + code) };
 }
 
 var BADGE_COLORS = { ok: '#1a7f37', pending: '#9a6700', error: '#cf222e', direct: '#6e7781', off: '#6e7781' };
